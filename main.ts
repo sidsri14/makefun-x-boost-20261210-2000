@@ -1,37 +1,38 @@
-// makefun-x-boost-20261210-2000 — entry program for make.fun's
-// boost-x-daily-20261210-2000 bounty (Node 22+, standard library only).
-//
-// The four X posts listed in POSTS.json are the scored entry. This program's
-// only job is to copy that file from the bot directory to the output directory
-// and exit 0 on success. Nothing it writes is scored: the house reads
-// POSTS.json from the repository and the posts themselves from X.
-//
-// Locally, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
-//   MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-const botDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const source = join(botDir, 'POSTS.json');
-const destination = join(outputDir, 'POSTS.json');
+const botFolder = process.env.MAKEFUN_BOT_DIR ?? "/bot";
+const outFolder = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const fileName = "POSTS.json";
 
 try {
-  // Validate before writing anything to the output directory: POSTS.json must
-  // parse as JSON with a "posts" array of 1 to 4 URL strings.
-  const parsed: unknown = JSON.parse(readFileSync(source, 'utf8'));
-  const posts = (parsed as { posts?: unknown })?.posts;
-  if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4 ||
-      !posts.every((post: unknown) => typeof post === 'string')) {
-    throw new Error('POSTS.json must contain a "posts" array of 1 to 4 URL strings');
+  // recursive mkdir succeeds even when the target folder is already present.
+  mkdirSync(outFolder, { recursive: true });
+  const contents = readFileSync(join(botFolder, fileName));
+  let parsed;
+  try {
+    parsed = JSON.parse(contents.toString("utf8"));
+  } catch {
+    throw new Error("POSTS.json is not valid JSON");
   }
-
-  mkdirSync(outputDir, { recursive: true });
-  copyFileSync(source, destination);
-  console.log(`Copied ${source} to ${destination}`);
-} catch (err) {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`Could not copy POSTS.json from ${botDir} to ${outputDir}: ${message}`);
-  process.exit(1);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("POSTS.json must be a JSON object");
+  }
+  const postsValue = parsed.posts;
+  if (!Array.isArray(postsValue)) {
+    throw new Error("POSTS.json must have a posts array");
+  }
+  if (postsValue.length < 1 || postsValue.length > 4) {
+    throw new Error(`posts must have 1 to 4 entries, found ${postsValue.length}`);
+  }
+  if (!postsValue.every((entry) => typeof entry === "string")) {
+    throw new Error("every posts entry must be a string");
+  }
+  writeFileSync(join(outFolder, fileName), contents);
+  process.exitCode = 0;
+} catch (issue) {
+  const detail = issue instanceof Error ? issue.message : String(issue);
+  console.error(`Could not copy ${fileName}: ${detail}`);
+  // exitCode lets queued stderr drain before the process ends.
+  process.exitCode = 1;
 }
